@@ -62,6 +62,11 @@ jobs:
           # Přiřazení vlastníkovi je klíčové: GitHub posílá e-mail defaultně jen
           # u "Participating" notifikací (přiřazení, zmínky). Pouhé "Watching"
           # repa dává jen web/mobile notifikaci, e-mail je tam vypnutý.
+          # Přiřazení samo nestačí: GitHub ho připíše uživateli, který workflow
+          # spustil (u cronu tomu, kdo naposledy upravil workflow) — a o vlastních
+          # akcích nikoho neupozorňuje. Zmínku v těle napíše autor issue, tedy
+          # github-actions[bot], takže notifikace (a e-mail) odejde vždy.
+          printf '\n\ncc @%s\n' "${{ github.repository_owner }}" >> report.md
           url=$(gh issue create \
             --title "$(cat title.txt)" \
             --body-file report.md \
