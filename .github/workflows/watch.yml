@@ -55,6 +55,7 @@ jobs:
             ${{ inputs.force_report && '--force-report' || '' }}
 
       - name: Založit issue s novými termíny
+        id: issue
         if: steps.watch.outputs.has_news == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,6 +73,7 @@ jobs:
             --body-file report.md \
             --assignee "${{ github.repository_owner }}")
           echo "Založeno: $url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
           # Issue je jen doručovací kanál pro notifikaci — e-mail odejde už při
           # založení, takže ho rovnou zavíráme a seznam otevřených zůstává
           # prázdný. Obsah zůstane čitelný mezi zavřenými issues.
@@ -79,7 +81,7 @@ jobs:
 
       - name: Uložit stav zpátky do repa
         run: |
-          rm -f report.md title.txt
+          rm -f report.md
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if git diff --quiet -- state/seen.json; then
@@ -102,4 +104,18 @@ jobs:
             sleep 5
           done
           echo "::error::Push stavu se nepovedl."
+          exit 1
+
+      # Doručovací kanál pro e-mail: GitHub spolehlivě posílá e-mail o
+      # neúspěšném běhu (Settings → Notifications → Actions → "Only notify for
+      # failed workflows"), kdežto u issue založeného workflowem notifikaci
+      # potlačí, protože akci připíše tomu, kdo běh spustil. Běh s novinkou
+      # proto schválně skončí chybou — až po založení issue a uložení stavu,
+      # takže další běh je zase zelený.
+      - name: "🎬 Nové termíny s volnými místy — viz issue"
+        if: steps.watch.outputs.has_news == 'true'
+        env:
+          ISSUE_URL: ${{ steps.issue.outputs.url }}
+        run: |
+          echo "::error title=$(cat title.txt)::Nové termíny Duny v IMAXu s volnými místy: ${ISSUE_URL}"
           exit 1

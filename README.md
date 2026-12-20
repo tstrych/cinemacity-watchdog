@@ -9,6 +9,13 @@ notifikací (přiřazení, zmínky, odpovědi). Pouhé sledování repa („Watc
 dává jen web/mobile notifikaci — e-mail je pro něj v Settings → Notifications
 vypnutý, dokud si ho člověk nezapne.
 
+**Spolehlivý e-mail:** issue založené workflowem GitHub připíše tomu, kdo běh
+spustil, a o vlastních akcích neupozorňuje — e-mail z něj tedy nemusí přijít.
+Proto běh, který něco nahlásí, schválně skončí **chybou** (až po založení issue
+a uložení stavu). Stačí mít v Settings → Notifications → Actions zapnuté
+„Only notify for failed workflows" a GitHub pošle e-mail „Run failed" s odkazem
+na issue. Běžné běhy bez novinek jsou zelené a e-mail neposílají.
+
 Běží v GitHub Actions, takže funguje i když je Mac vypnutý.
 
 ## Jak to funguje
