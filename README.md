@@ -22,8 +22,11 @@ Běží v GitHub Actions, takže funguje i když je Mac vypnutý.
   (`/cz/data-api-service/v1/quickbook/10101/…`) — bez klíče, bez přihlášení.
 - Seznam už viděných představení drží v [`state/seen.json`](state/seen.json),
   který si workflow po každém běhu commitne zpátky. Hlásí se tedy jen přírůstky.
-- Nová představení → issue s časem, sálem, příznaky (70mm / titulky / vyprodáno)
-  a přímým odkazem na nákup vstupenky. Hlásí se i termíny, které z rozpisu
+- Nová představení **s volnými místy** → issue s časem, sálem, příznaky
+  (70mm / titulky / podíl volných míst) a přímým odkazem na nákup vstupenky.
+  Vyprodaná představení (`soldOut` nebo `availabilityRatio` = 0) se jen
+  zapamatují a nahlásí se, až se na ně místa uvolní. Každé představení se
+  hlásí nejvýš jednou (příznak `notified` ve stavu). Hlásí se i termíny, které z rozpisu
   **zmizely** (zrušené projekce).
 - Issue se **hned po založení zavírá**. Slouží jen jako doručovací kanál pro
   e-mail, který GitHub pošle už při jeho vzniku — seznam otevřených issues tak
@@ -86,7 +89,7 @@ nahlásí všechny aktuální termíny, i ty už známé — hodí se na ověře
 nebo jako „ukaž mi, co teď hrajou“.
 
 ```bash
-gh workflow run watch.yml --repo TarkDetrius/cinemacity-watchdog -f force_report=true
+gh workflow run watch.yml --repo tstrych/cinemacity-watchdog -f force_report=true
 ```
 
 ## Lokální spuštění
@@ -107,7 +110,8 @@ filtru), `--force-report` (vypíše vše bez ohledu na stav).
   počítat do free limitu 2 000 minut měsíčně a půlhodinová kadence by ho
   přečerpala; pak je potřeba zároveň zpomalit cron (např. `23 */2 * * *`).
 - **60denní pauza:** GitHub automaticky vypne cron, pokud v repu 60 dní nic
-  nepřibude. Tady to nehrozí — workflow si sám commituje stav.
+  nepřibude. Stav se commituje jen při změně rozpisu, takže po 30 dnech ticha
+  workflow udělá prázdný keep-alive commit.
 - **Až Duna dohraje,** watchdog jen přestane cokoli hlásit. Buď ho vypni
   (Actions → *Disable workflow*), nebo přepiš `FILM_PATTERN` na další film.
 - Kdyby Cinema City API změnilo, workflow spadne s chybou a GitHub o tom

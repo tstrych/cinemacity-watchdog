@@ -5,7 +5,8 @@ Ve výchozím nastavení: film "Duna" v sále, jehož název obsahuje "IMAX".
 Data bere z veřejného JSON API cinemacity.cz (bez klíče, bez přihlášení).
 
 Stav (už viděná představení) drží v JSON souboru, takže při každém běhu
-hlásí jen to, co přibylo od minule.
+hlásí jen to, co přibylo od minule. Hlásí se jen představení, na která jsou
+volná místa; vyprodané se zapamatuje a nahlásí se, až se na něj místa uvolní.
 """
 
 import argparse
@@ -145,6 +146,9 @@ def collect():
                     # tady dělá 404 — musí se vynechat.
                     "booking": f"https://tickets.cinemacity.cz/order/{e.get('presentationCode') or e['id']}",
                     "soldOut": bool(e.get("soldOut")),
+                    # Podíl volných míst v sále (0–1). Pole soldOut API někdy
+                    # nenastaví, i když je sál plný — proto se kontroluje obojí.
+                    "avail": e.get("availabilityRatio"),
                 }
     return found
 
@@ -157,16 +161,42 @@ def load_state(path):
         return {"updated": None, "events": {}}
 
 
+def has_seats(event):
+    """Jsou na představení volná místa?"""
+    if event.get("soldOut"):
+        return False
+    avail = event.get("avail")
+    return avail is None or avail > 0
+
+
+def was_notified(known, event_id):
+    """Už bylo představení nahlášeno? Záznamy ze starého formátu stavu (bez
+    pole "notified") se hlásily hned při objevení, takže platí za nahlášené."""
+    return event_id in known and known[event_id].get("notified", True)
+
+
+def mark_notified(current, known):
+    """Doplní do aktuálních záznamů příznak "notified". Je trvalý: jednou
+    nahlášené představení se znovu nehlásí, ani když se vyprodá a pak se
+    místo uvolní (jinak by každá vrácená vstupenka poslala e-mail)."""
+    for k, v in current.items():
+        v["notified"] = was_notified(known, k) or has_seats(v)
+    return current
+
+
 def save_state(path, events):
-    """Zapíše stav, ale jen když se změnila množina představení.
+    """Zapíše stav, ale jen když se změnila množina představení nebo to,
+    která z nich už byla nahlášena.
 
     Kdyby se soubor přepisoval při každém běhu, měnilo by se v něm razítko
     "updated" a workflow by si po sobě commitoval prázdnou změnu 48× denně.
-    Rozhoduje proto seznam ID — to je přesně to, na čem stojí hlášení.
-    Volatilní pole (soldOut) se tím pádem neaktualizují; drží se hodnota
-    z chvíle, kdy se představení objevilo poprvé, což je i to, co se hlásí.
+    Volatilní pole (soldOut, avail) se proto samy o sobě nezapisují; drží se
+    hodnota z posledního zápisu.
     """
-    if set(events) == set(load_state(path).get("events", {})):
+    old = load_state(path).get("events", {})
+    if {k: v.get("notified", True) for k, v in events.items()} == {
+        k: v.get("notified", True) for k, v in old.items()
+    }:
         return False
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     payload = {
@@ -199,7 +229,7 @@ def render(new_events, gone_events):
     """Markdown tělo hlášení."""
     lines = []
     if new_events:
-        lines.append(f"### Nově vypsáno ({len(new_events)})\n")
+        lines.append(f"### Volná místa — nové termíny ({len(new_events)})\n")
         for cinema, group in group_by_cinema(new_events):
             lines.append(f"**{cinema}**\n")
             for e in group:
@@ -210,8 +240,10 @@ def render(new_events, gone_events):
                     flags.append("titulky")
                 if "dubbed" in e["attrs"]:
                     flags.append("dabing")
-                if e["soldOut"]:
+                if not has_seats(e):
                     flags.append("**vyprodáno**")
+                elif e.get("avail") is not None:
+                    flags.append(f"volno {e['avail']:.0%}")
                 suffix = f" — {', '.join(flags)}" if flags else ""
                 link = f" — [koupit]({e['booking']})" if e["booking"] else ""
                 lines.append(f"- {fmt_dt(e['datetime'])} · {e['auditorium']}{suffix}{link}")
@@ -279,6 +311,8 @@ def main():
 
     print(f"Nalezeno {len(current)} hlídaných představení, ve stavu {len(known)}.")
 
+    mark_notified(current, known)
+
     if args.seed:
         save_state(args.state, prune_past(current))
         print(f"Stav zapsán do {args.state} (seed, nic se nehlásí).")
@@ -289,8 +323,10 @@ def main():
         new_events = sorted(current.values(), key=lambda e: e["datetime"])
         gone = []
     else:
+        # Nové = mají volná místa a ještě se nehlásily. Patří sem i dřív
+        # vyprodaná představení, na která se teď místa uvolnila.
         new_events = sorted(
-            (v for k, v in current.items() if k not in known),
+            (v for k, v in current.items() if has_seats(v) and not was_notified(known, k)),
             key=lambda e: e["datetime"],
         )
         future = now().isoformat()
